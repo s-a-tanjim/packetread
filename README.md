@@ -31,9 +31,12 @@ That opens a sample capture from the repository. The build is not on your `PATH`
 packetread                          # open the interface, then click Open or Interfaces
 packetread open traffic.pcap        # inspect a saved capture
 packetread capture -i eth0          # capture live traffic
+packetread live-stats -i eth0 --samples 10  # print ten one-second traffic samples
 packetread summary traffic.pcap     # print a summary without the interface
 packetread stats traffic.pcap --rank-by packets --direction received --top 10
 ```
+
+Use `packetread interfaces` to find the local interface name. `live-stats` counts libpcap (or Npcap) packet headers and reports the packets the kernel dropped before they could be counted. Linux builds with the opt-in `ebpf` feature, including the release archives, count unfiltered Ethernet traffic in the kernel instead when the helper also has `CAP_BPF`. The output includes the active backend, packet, wire-byte and drop counts, and rates.
 
 Press `S` for the Stats tab: busiest addresses, conversations, protocols and TCP issues. Open an address to see its conversations, then a stream to inspect its packets; `S` brings you back.
 

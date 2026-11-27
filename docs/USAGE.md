@@ -62,7 +62,27 @@ cargo run --release -- capture -i eth0 --capture-filter 'tcp port 443'
 
 ### Capture privileges
 
-Live capture requires Linux capture permissions, and only the helper needs them. An administrator grants `packetread-capture` the `CAP_NET_RAW` capability once:
+For live packet and wire-byte rates on one local interface, run:
+
+```sh
+packetread live-stats -i eth0 --samples 10
+packetread live-stats -i eth0 --capture-filter 'tcp port 443'
+```
+
+Choose an interface from `packetread interfaces`. Each tab-separated row gives the backend, the packets and wire bytes observed in the last interval, the packets the kernel dropped in that interval before they could be counted, and the rates per second. Rates use the elapsed time between samples. An idle interval produces a row of zeros. Omit `--samples` to continue until Ctrl+C. Use `--promiscuous` to request promiscuous capture.
+
+For example, three loopback ping requests and their replies produced this sample:
+
+```text
+backend  packets  wire_bytes  dropped  packets/s  wire_bytes/s
+pcap     6        588         0        6.0        587.4
+```
+
+The helper counts libpcap packet headers (Npcap on Windows). Under load the kernel can drop packets before the helper reads them; those are absent from the totals and appear in the `dropped` column instead, so a non-zero value means the rates are a lower bound.
+
+Linux builds with the `ebpf` cargo feature (`cargo build --release --features ebpf`, which also needs `clang`; the release archives include it) try an eBPF socket filter for unfiltered capture on a native Ethernet interface, including loopback. It counts in a per-CPU map before packets are queued, so it drops nothing, and the helper reads the totals once a second. If the interface or kernel policy precludes eBPF, `live-stats` says why on standard error and counts with libpcap; with a capture filter it always uses libpcap. The `backend` column reports `ebpf` or `pcap`. Use `packetread capture` for packet inspection, display filters, and the interactive Stats tab.
+
+On Linux, live capture requires capture permissions, and only the helper needs them. An administrator grants `packetread-capture` the `CAP_NET_RAW` capability once:
 
 ```sh
 sudo setcap cap_net_raw=ep target/release/packetread-capture
@@ -70,6 +90,8 @@ sudo setcap cap_net_raw=ep target/release/packetread-capture
 ```
 
 `packetread` itself — the interface, every protocol decoder, file reading and file writing — runs with your normal privileges and does not link libpcap. The helper opens the capture devices, applies the BPF filter, and streams raw packets to the application over a pipe; it never decodes packets or touches files. The application treats that stream as untrusted input and bounds every frame. The helper is looked up next to the `packetread` executable; set `PACKETREAD_CAPTURE_HELPER` to use another location. The helper keeps its capability while it runs (it does not drop it after opening the devices).
+
+Linux systems that restrict unprivileged BPF loading (`kernel.unprivileged_bpf_disabled` is non-zero, the default on Ubuntu and most distributions) require `CAP_BPF` for the eBPF counter in addition to the helper's `CAP_NET_RAW`. The installer script grants both where the kernel supports `CAP_BPF` (Linux 5.8 and later) and only `CAP_NET_RAW` otherwise. `CAP_BPF` lets the helper load BPF programs and create maps, which is a wider privilege than opening a packet socket; the helper uses it only to load its one built-in counting program. Remove it with `sudo setcap cap_net_raw=ep /usr/local/bin/packetread-capture` to count with libpcap instead. For a build from source, an administrator can enable the counter with `sudo setcap cap_net_raw,cap_bpf=ep target/release/packetread-capture` on a kernel supporting `CAP_BPF`. The main application runs as the ordinary user.
 
 If the TUI reports that capture permission is missing, run the `setcap` command shown in its help dialog and click **Start** again; no restart is needed. Verify the setting with `getcap target/release/packetread-capture`; it should show `cap_net_raw=ep`. Membership in the `wireshark` group does not grant capture permissions to this helper. Rebuilding replaces the helper and removes its capability, so reapply `setcap` after building. Running the whole application with `sudo` also works but is no longer necessary. Offline inspection requires no elevated privileges. Promiscuous mode is opt-in with `--promiscuous`.
 

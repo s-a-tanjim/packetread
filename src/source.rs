@@ -454,12 +454,12 @@ impl Handle {
                     status.kernel_drops = Some(dropped);
                     Ok(ReadEvent::Idle)
                 }
-                Ok(Some(Frame::Tick)) => Ok(ReadEvent::Idle),
+                Ok(Some(Frame::Traffic { .. })) => {
+                    Err("Unexpected live statistics in packet capture".into())
+                }
+                Ok(Some(Frame::Tick | Frame::Notice(_))) => Ok(ReadEvent::Idle),
                 Ok(Some(Frame::Error(message))) => {
-                    // libpcap reports a missing capability only as text.
-                    status.permission_denied = ["CAP_NET_RAW", "permission", "not permitted"]
-                        .iter()
-                        .any(|hint| message.contains(hint));
+                    status.permission_denied = crate::helper::is_permission_error(&message);
                     Err(message.into())
                 }
                 // A killed helper ends the stream mid-frame; that is not an error.

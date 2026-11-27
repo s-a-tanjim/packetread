@@ -1,4 +1,5 @@
 mod cli;
+mod live_stats;
 
 use clap::Parser;
 use cli::{Cli, Command};
@@ -143,6 +144,15 @@ fn run() -> Result<(), Box<dyn Error>> {
             for (name, description) in interfaces()? {
                 println!("{:<20} {}", safe_text(&name), safe_text(&description));
             }
+            return Ok(());
+        }
+        Some(Command::LiveStats {
+            interface,
+            capture_filter,
+            promiscuous,
+            samples,
+        }) => {
+            live_stats::run(&interface, capture_filter.as_deref(), promiscuous, samples)?;
             return Ok(());
         }
         Some(Command::Summary { file }) => {

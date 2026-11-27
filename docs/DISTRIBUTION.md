@@ -26,7 +26,7 @@ sudo install -m755 packetread-0.1.0-x86_64-unknown-linux-gnu/packetread-capture 
 packetread --version
 ```
 
-Replace `x86_64` with `aarch64` for ARM64. The `apt-get` packages above apply to Ubuntu 24.04; other distributions use their own libpcap package names. Prebuilt binaries need the runtime package, while building from source requires `libpcap-dev` and `pkg-config`. Building also needs a C compiler for the bundled Lua interpreter. Remote capture (`capture --remote`) uses the system `ssh` client.
+Replace `x86_64` with `aarch64` for ARM64. The `apt-get` packages above apply to Ubuntu 24.04; other distributions use their own libpcap package names. Prebuilt binaries need the runtime package, while building from source requires `libpcap-dev` and `pkg-config`. The optional eBPF live counter (`cargo build --release --features ebpf`, Linux only) also needs a Clang with the BPF target (override its path with `BPF_CLANG`); the release archives are built with it. Building also needs a C compiler for the bundled Lua interpreter. Remote capture (`capture --remote`) uses the system `ssh` client.
 
 Install both programs in the same directory. `packetread` is the application; `packetread-capture` is the small capture helper it starts for live traffic. For live capture, grant the capability to the **installed helper** only:
 
@@ -35,6 +35,8 @@ sudo setcap cap_net_raw=ep /usr/local/bin/packetread-capture
 getcap /usr/local/bin/packetread-capture
 packetread
 ```
+
+To let `live-stats` count in the kernel with eBPF, grant `cap_net_raw,cap_bpf=ep` instead (Linux 5.8 and later). The installer script does this where it can.
 
 The application itself never needs capture privileges and does not link libpcap; only the helper needs the libpcap runtime. Saved-file inspection requires no capture capability and no helper. File capabilities are not shipped in the archive: reapply them after replacing the installed binary during an upgrade. Each archive contains executable permissions, installation instructions, `Cargo.lock`, and `BUILD-INFO.txt` with the compiler, platform libraries, target, and source commit.
 

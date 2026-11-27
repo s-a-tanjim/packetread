@@ -25,12 +25,21 @@ ring = "0.17.14"
 rsa = "0.9"
 signal-hook = "0.4.6"
 
+[features]
+# Linux only: count unfiltered live-stats traffic in the kernel with eBPF.
+# Building it needs a Clang with the BPF target, and using it needs CAP_BPF
+# on the helper wherever unprivileged BPF loading is restricted.
+ebpf = ["dep:aya", "rustix/net"]
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
 
 [target."cfg(unix)".dependencies]
 rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+aya = { version = "0.16", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

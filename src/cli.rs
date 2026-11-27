@@ -55,7 +55,7 @@ impl Command {
     pub fn is_offline(&self) -> bool {
         !matches!(
             self,
-            Self::Interfaces | Self::Open { .. } | Self::Capture { .. }
+            Self::Interfaces | Self::Open { .. } | Self::Capture { .. } | Self::LiveStats { .. }
         )
     }
 }
@@ -108,6 +108,19 @@ pub enum Command {
         /// limit or Ctrl+C.
         #[arg(long, requires = "write")]
         headless: bool,
+    },
+    /// Print packet and wire-byte rates on a local interface once per second.
+    LiveStats {
+        #[arg(short, long)]
+        interface: String,
+        /// Count only packets matching this libpcap capture filter.
+        #[arg(long)]
+        capture_filter: Option<String>,
+        #[arg(long)]
+        promiscuous: bool,
+        /// Stop after this many samples (default: until interrupted).
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        samples: Option<u32>,
     },
     /// Summarize the entire file without opening the TUI.
     Summary { file: PathBuf },

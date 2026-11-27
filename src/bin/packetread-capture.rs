@@ -1,8 +1,14 @@
 //! Privileged capture helper. This is the only Packetread process that needs
-//! `CAP_NET_RAW`: it opens the capture devices and streams raw packets to the
-//! unprivileged application over stdout (see `packetread::helper`). It never
-//! decodes packets, reads files or writes anywhere else.
-use packetread::helper::Frame;
+//! `CAP_NET_RAW`. It streams packets or interval counters to the unprivileged
+//! application over stdout (see `packetread::helper`). Packet decoding and
+//! saving run in the application.
+#[cfg(all(target_os = "linux", feature = "ebpf"))]
+#[path = "capture/ebpf.rs"]
+mod ebpf;
+#[path = "capture/rates.rs"]
+mod rates;
+
+use packetread::helper::{write_packet, Frame};
 use std::{
     io::{self, BufWriter, Write},
     process::ExitCode,
@@ -12,13 +18,14 @@ use std::{
 
 const USAGE: &str =
     "usage: packetread-capture --list\n       packetread-capture -i IFACE [-i IFACE…] \
-    [--filter BPF] [--snaplen 64..262144] [--promiscuous]";
+    [--filter BPF] [--snaplen 64..262144] [--promiscuous] [--live-stats]";
 
 struct Options {
     interfaces: Vec<String>,
     filter: String,
     snaplen: i32,
     promiscuous: bool,
+    live_stats: bool,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -27,6 +34,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         filter: String::new(),
         snaplen: 65_535,
         promiscuous: false,
+        live_stats: false,
     };
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
@@ -40,6 +48,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
                     .filter(|n| (64..=262_144).contains(n))
                     .ok_or("invalid --snaplen")?
             }
+            "--live-stats" => options.live_stats = true,
             "--promiscuous" => options.promiscuous = true,
             _ => return Err(format!("unknown argument: {arg}")),
         }
@@ -47,25 +56,81 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
     if options.interfaces.is_empty() || options.interfaces.len() > 32 {
         return Err("name 1–32 interfaces with -i".into());
     }
+    if options.live_stats && options.interfaces.len() != 1 {
+        return Err("Live statistics take exactly one interface".into());
+    }
     Ok(options)
+}
+
+fn open(
+    interface: &str,
+    options: &Options,
+    snaplen: i32,
+) -> Result<pcap::Capture<pcap::Active>, pcap::Error> {
+    let mut capture = pcap::Capture::from_device(interface)?
+        .promisc(options.promiscuous)
+        .snaplen(snaplen)
+        .buffer_size(4 * 1024 * 1024)
+        .timeout(20)
+        .open()?
+        .setnonblock()?;
+    if !options.filter.trim().is_empty() {
+        capture.filter(&options.filter, true)?;
+    }
+    Ok(capture)
+}
+
+/// The in-kernel counter, or a notice to the application saying why not.
+#[cfg(all(target_os = "linux", feature = "ebpf"))]
+fn kernel_counter(
+    capture: &pcap::Capture<pcap::Active>,
+    interface: &str,
+    out: &mut impl Write,
+) -> io::Result<Option<rates::KernelTotals>> {
+    match ebpf::KernelCounter::attach(capture, interface) {
+        Ok(counter) => Ok(Some(Box::new(move || Ok(counter.totals()?)))),
+        Err(reason) => {
+            Frame::Notice(format!(
+                "eBPF counter unavailable ({reason}); using libpcap"
+            ))
+            .write(out)?;
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(not(all(target_os = "linux", feature = "ebpf")))]
+fn kernel_counter(
+    _: &pcap::Capture<pcap::Active>,
+    _: &str,
+    _: &mut impl Write,
+) -> io::Result<Option<rates::KernelTotals>> {
+    Ok(None)
+}
+
+fn live_stats(options: &Options, out: &mut impl Write) -> Result<(), Box<dyn std::error::Error>> {
+    let interface = options.interfaces[0].as_str();
+    if !options.filter.trim().is_empty() {
+        // A capture filter decides what counts, and libpcap may evaluate it
+        // on the captured bytes, so keep the full snapshot length.
+        return rates::run(open(interface, options, options.snaplen)?, None, out);
+    }
+    // Only headers are counted: 64 bytes cover libpcap's link header and
+    // VLAN length adjustments.
+    let capture = open(interface, options, 64)?;
+    let kernel = kernel_counter(&capture, interface, out)?;
+    rates::run(capture, kernel, out)
 }
 
 // timeval fields are narrower than i64 on some targets.
 #[allow(clippy::useless_conversion)]
 fn capture(options: &Options, out: &mut impl Write) -> Result<(), Box<dyn std::error::Error>> {
+    if options.live_stats {
+        return live_stats(options, out);
+    }
     let mut captures = Vec::new();
     for interface in &options.interfaces {
-        let mut capture = pcap::Capture::from_device(interface.as_str())?
-            .promisc(options.promiscuous)
-            .snaplen(options.snaplen)
-            .buffer_size(4 * 1024 * 1024)
-            .timeout(20)
-            .open()?
-            .setnonblock()?;
-        if !options.filter.trim().is_empty() {
-            capture.filter(&options.filter, true)?;
-        }
-        captures.push(capture);
+        captures.push(open(interface, options, options.snaplen)?);
     }
     let (mut last_write, mut last_stats) = (Instant::now(), Instant::now());
     loop {
@@ -77,14 +142,14 @@ fn capture(options: &Options, out: &mut impl Write) -> Result<(), Box<dyn std::e
                 match capture.next_packet() {
                     Ok(packet) => {
                         idle = false;
-                        Frame::Packet {
+                        write_packet(
+                            out,
                             link,
-                            timestamp_ns: i64::from(packet.header.ts.tv_sec) * 1_000_000_000
+                            i64::from(packet.header.ts.tv_sec) * 1_000_000_000
                                 + i64::from(packet.header.ts.tv_usec) * 1000,
-                            wire_len: packet.header.len,
-                            data: packet.data.to_vec(),
-                        }
-                        .write(out)?;
+                            packet.header.len,
+                            packet.data,
+                        )?;
                     }
                     Err(pcap::Error::TimeoutExpired) => break,
                     Err(error) => return Err(error.into()),

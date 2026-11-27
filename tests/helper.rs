@@ -8,7 +8,7 @@ use packetread::{
     source::{interfaces, Limits, LiveSpec, Output, Seek, SourceSpec, Worker},
 };
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     sync::atomic::AtomicBool,
     time::{Duration, Instant},
@@ -26,25 +26,99 @@ fn read(path: &Path) -> Vec<(u64, usize, Option<String>)> {
     packets
 }
 
+/// A stand-in helper that records its arguments, replays `frames`, then runs `tail`.
+fn script(dir: &Path, name: &str, frames: &[Frame], tail: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join(name);
+    let mut wire = Vec::new();
+    frames
+        .iter()
+        .for_each(|frame| frame.write(&mut wire).unwrap());
+    std::fs::write(path.with_extension("frames"), wire).unwrap();
+    std::fs::write(
+        &path,
+        format!("#!/bin/sh\necho \"$@\" > \"$0.args\"\ncat \"${{0%.*}}.frames\"\n{tail}\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+fn live_stats(helper: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_packetread"))
+        .env(HELPER_ENV, helper)
+        .arg("live-stats")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn live_stats_prints_helper_samples_and_passes_its_options_on() {
+    let temp = tempfile::tempdir().unwrap();
+    let sample = Frame::Traffic {
+        ebpf: false,
+        elapsed_ns: 500_000_000,
+        packets: 3,
+        wire_bytes: 2048,
+        dropped: 4,
+    };
+    let rates = script(
+        temp.path(),
+        "rates.sh",
+        &[Frame::Notice("eBPF counter unavailable".into()), sample],
+        "",
+    );
+    let output = live_stats(
+        &rates,
+        &[
+            "-i",
+            "test0",
+            "--capture-filter",
+            "tcp port 443",
+            "--promiscuous",
+            "--samples",
+            "1",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "backend\tpackets\twire_bytes\tdropped\tpackets/s\twire_bytes/s\n\
+        pcap\t3\t2048\t4\t6.0\t4096.0\n"
+    );
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "packetread: eBPF counter unavailable\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(rates.with_extension("sh.args"))
+            .unwrap()
+            .trim(),
+        "--live-stats -i test0 --filter tcp port 443 --promiscuous"
+    );
+}
+
+#[test]
+fn live_stats_explains_a_missing_capture_permission() {
+    let temp = tempfile::tempdir().unwrap();
+    let denied = script(
+        temp.path(),
+        "denied.sh",
+        &[Frame::Error("socket: Operation not permitted".into())],
+        "exit 1",
+    );
+    let output = live_stats(&denied, &["-i", "test0"]);
+    assert!(!output.status.success());
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(message.contains("Operation not permitted"), "{message}");
+    assert!(message.contains("sudo setcap cap_net_raw=ep"), "{message}");
+}
+
 #[test]
 fn live_capture_runs_through_the_helper_with_saving_rotation_and_limits() {
-    use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::tempdir().unwrap();
-    let script = |name: &str, frames: &[Frame], tail: &str| {
-        let path = temp.path().join(name);
-        let mut wire = Vec::new();
-        frames
-            .iter()
-            .for_each(|frame| frame.write(&mut wire).unwrap());
-        std::fs::write(path.with_extension("frames"), wire).unwrap();
-        std::fs::write(
-            &path,
-            format!("#!/bin/sh\necho \"$@\" > \"$0.args\"\ncat \"${{0%.*}}.frames\"\n{tail}\n"),
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
-    };
+    let script = |name: &str, frames: &[Frame], tail: &str| script(temp.path(), name, frames, tail);
     let packet = |link: i32, size: usize| Frame::Packet {
         link,
         timestamp_ns: 1_700_000_000_000_000_000,
@@ -280,6 +354,7 @@ fn live_capture_runs_through_the_helper_with_saving_rotation_and_limits() {
         &["-i"],
         &["--snaplen", "9"],
         &["-i", "lo", "--bogus"],
+        &["--live-stats", "-i", "first", "-i", "second"],
     ] {
         let output = helper(bad);
         assert!(!output.status.success(), "{bad:?}");

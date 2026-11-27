@@ -28,7 +28,11 @@ if command -v apt-get >/dev/null; then
   sudo apt-get install -y libpcap0.8t64 libcap2-bin || sudo apt-get install -y libpcap0.8 libcap2-bin
 fi
 sudo install -m755 packetread-*/packetread packetread-*/packetread-capture /usr/local/bin/
-sudo setcap cap_net_raw=ep /usr/local/bin/packetread-capture
+# CAP_NET_RAW opens the capture socket. CAP_BPF lets live-stats count in the
+# kernel; kernels before 5.8 and older setcap versions do not know it, and
+# live-stats then counts with libpcap.
+sudo setcap cap_net_raw,cap_bpf=ep /usr/local/bin/packetread-capture 2>/dev/null ||
+  sudo setcap cap_net_raw=ep /usr/local/bin/packetread-capture
 
 /usr/local/bin/packetread --version
 echo "Installed. Run: packetread"
