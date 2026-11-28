@@ -2,7 +2,7 @@
 
 A terminal packet inspector: packet table, protocol tree and hex view, with mouse support.
 
-![Packetread demo](docs/assets/demo.gif)
+[![Play the Packetread demo on asciinema](docs/assets/demo-preview.svg)](https://asciinema.org/a/5raMQ7B0lnQhv185)
 
 ## Download
 
