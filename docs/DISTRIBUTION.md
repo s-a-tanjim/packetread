@@ -15,14 +15,14 @@ The release baseline is Ubuntu 24.04: glibc 2.39 or newer and the libpcap runtim
 
 ## Install a prebuilt release
 
-Run `uname -m` to choose the architecture. Download its `.tar.gz` archive and `SHA256SUMS` from the repository's **Releases** page. For version 0.1.0 on x86-64:
+Run `uname -m` to choose the architecture. Download its `.tar.gz` archive and `SHA256SUMS` from the repository's **Releases** page. For version 0.1.1 on x86-64:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf packetread-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+tar -xzf packetread-0.1.1-x86_64-unknown-linux-gnu.tar.gz
 sudo apt-get install libpcap0.8t64 libcap2-bin
-sudo install -m755 packetread-0.1.0-x86_64-unknown-linux-gnu/packetread /usr/local/bin/packetread
-sudo install -m755 packetread-0.1.0-x86_64-unknown-linux-gnu/packetread-capture /usr/local/bin/packetread-capture
+sudo install -m755 packetread-0.1.1-x86_64-unknown-linux-gnu/packetread /usr/local/bin/packetread
+sudo install -m755 packetread-0.1.1-x86_64-unknown-linux-gnu/packetread-capture /usr/local/bin/packetread-capture
 packetread --version
 ```
 
@@ -55,8 +55,8 @@ Only the release job receives `contents: write`; branch and pull-request builds 
 To publish, first commit the project, including `.github/`, scripts, tests, fixtures, and `Cargo.lock`, to a GitHub repository with Actions enabled. For the current package version:
 
 ```sh
-git tag -a v0.1.0 -m 'Release v0.1.0'
-git push origin v0.1.0
+git tag -a v0.1.1 -m 'Release v0.1.1'
+git push origin v0.1.1
 ```
 
 For subsequent releases, update `package.version` in `Cargo.toml`, run `cargo check` to update the root package entry in `Cargo.lock`, and commit both before tagging. The tag must exactly equal `v` plus the manifest version; mismatches fail before building. A version such as `0.2.0-rc.1` produces a GitHub prerelease.

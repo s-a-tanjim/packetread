@@ -14,7 +14,7 @@ asciinema play docs/assets/demo.cast
 
 ## Prebuilt downloads and releases
 
-The GitHub Actions pipeline builds and tests Linux **x86-64** and **ARM64** packages. Branches and pull requests produce downloadable Actions artifacts; pushing a version tag such as `v0.1.0` publishes both archives and SHA-256 checksums to GitHub Releases after the checks pass.
+The GitHub Actions pipeline builds and tests Linux **x86-64** and **ARM64** packages. Branches and pull requests produce downloadable Actions artifacts; pushing a version tag such as `v0.1.1` publishes both archives and SHA-256 checksums to GitHub Releases after the checks pass.
 
 Release binaries target Ubuntu 24.04 or compatible systems with glibc 2.39+ and the libpcap runtime. See [installation and release instructions](DISTRIBUTION.md) for architecture selection, runtime dependencies, capture permissions, and tagging a release.
 
