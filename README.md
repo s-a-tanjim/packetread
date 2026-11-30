@@ -4,17 +4,35 @@ A terminal packet inspector: packet table, protocol tree and hex view, with mous
 
 [![Play the Packetread demo on asciinema](docs/assets/demo-preview.svg)](https://asciinema.org/a/5raMQ7B0lnQhv185)
 
-## Download
+## Install or update
 
-On Linux (x86-64 or ARM64, Ubuntu 24.04 or compatible), install the latest [release](https://github.com/s-a-tanjim/packetread/releases) with one command:
+Run the same install command again to update Packetread and its capture helper to the latest stable release. If you already have that version, the script reports it before downloading the package or requesting administrator privileges.
+
+**Linux and macOS** users can run the same command. It selects the release for x86-64 or ARM64, verifies its SHA-256 checksum, and uses `sudo` to install into `/usr/local/bin`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/s-a-tanjim/packetread/master/scripts/install.sh | sh
 ```
 
-It verifies the download, installs into `/usr/local/bin` and enables live capture; it asks for your `sudo` password.
+**Windows x64** users can install or update from any PowerShell window.
 
-Or build from source (needs Rust, `build-essential`, `pkg-config` and `libpcap-dev`):
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/s-a-tanjim/packetread/master/scripts/install.ps1')))
+```
+
+The script downloads and verifies the latest MSI, then prompts for administrator approval. To install directly from a release download on Windows or macOS, choose the matching file. [GitHub Releases](https://github.com/s-a-tanjim/packetread/releases).
+
+| Platform | Installer filename ends in |
+| --- | --- |
+| Windows x64 | `x86_64-pc-windows-msvc.msi` |
+| Mac with Apple silicon | `aarch64-apple-darwin.pkg` |
+| Mac with Intel processor | `x86_64-apple-darwin.pkg` |
+
+Open the installer, then open a new terminal and run `packetread --version`. You can open saved captures immediately. For local live capture, Windows needs Npcap in WinPcap API-compatible mode and macOS needs access to its BPF devices. [Driver setup and checksum verification](docs/DISTRIBUTION.md#install-a-prebuilt-release).
+
+The Linux builds target Ubuntu 24.04 or compatible distributions. The Linux installer grants live-capture capabilities to the capture helper.
+
+Or build from source on Linux (needs Rust, `build-essential`, `pkg-config` and `libpcap-dev`):
 
 ```sh
 git clone https://github.com/s-a-tanjim/packetread.git

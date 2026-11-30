@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Packetread" Manufacturer="Packetread" Language="1033"
+           Version="$(var.Version)" UpgradeCode="E2B9E6B7-B2AB-4B3A-B631-D0B607E7051E">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Packetread is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Packetread">
+          <Component Id="Application" Guid="*" Win64="yes">
+            <File Id="PacketreadExe" Source="$(var.BinDir)\packetread.exe" KeyPath="yes" />
+            <Environment Id="PacketreadPath" Name="PATH" Value="[INSTALLDIR]" Action="set" Part="last" System="yes" />
+          </Component>
+          <Component Id="Capture" Guid="*" Win64="yes">
+            <File Id="CaptureExe" Source="$(var.BinDir)\packetread-capture.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="License" Guid="*" Win64="yes">
+            <File Id="LicenseFile" Source="$(var.License)" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Packetread" Title="Packetread" Level="1">
+      <ComponentRef Id="Application" />
+      <ComponentRef Id="Capture" />
+      <ComponentRef Id="License" />
+    </Feature>
+  </Product>
+</Wix>

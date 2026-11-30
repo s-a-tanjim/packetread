@@ -14,9 +14,7 @@ asciinema play docs/assets/demo.cast
 
 ## Prebuilt downloads and releases
 
-The GitHub Actions pipeline builds and tests Linux **x86-64** and **ARM64** packages. Branches and pull requests produce downloadable Actions artifacts; pushing a version tag such as `v0.1.1` publishes both archives and SHA-256 checksums to GitHub Releases after the checks pass.
-
-Release binaries target Ubuntu 24.04 or compatible systems with glibc 2.39+ and the libpcap runtime. See [installation and release instructions](DISTRIBUTION.md) for architecture selection, runtime dependencies, capture permissions, and tagging a release.
+The release workflow builds Linux archives (x86-64 and ARM64), macOS installers (Intel and Apple silicon), and a Windows x64 installer. Branch and pull request builds provide downloadable Actions artifacts. Version tags publish the packages and SHA-256 checksums to GitHub Releases. [Installation and release instructions](DISTRIBUTION.md).
 
 ## Build and run
 
@@ -30,7 +28,7 @@ cargo build --release
 
 The build also compiles a bundled Lua interpreter (for [Lua decoders](#custom-decoders)), which needs the C compiler from `build-essential`.
 
-On macOS the system SDK already provides libpcap; install the Xcode command line tools and run `cargo build --release`. On Windows install [Npcap](https://npcap.com) and its SDK, and add the SDK's `Lib\x64` folder to the `LIB` environment variable before building. CI builds and tests both platforms, but release archives are produced for Linux only, and capture permissions differ: macOS needs read access to `/dev/bpf*`, Windows needs the Npcap driver.
+On macOS, install the Xcode command line tools and run `cargo build --release`. The system SDK provides libpcap. On Windows x64, set `LIBPCAP_LIBDIR` to the SDK's `Lib\x64` directory before building. [Npcap SDK download](https://npcap.com/#download).
 
 If linking fails with `unable to find library -lpcap`, install `libpcap-dev` and `pkg-config`, then rerun `cargo build --release`. The runtime library installed with Wireshark is not sufficient: the linker also needs the development package's `libpcap.so` file.
 

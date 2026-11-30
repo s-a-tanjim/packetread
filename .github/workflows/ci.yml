@@ -96,16 +96,24 @@ jobs:
           retention-days: 14
           compression-level: 0
 
-  portability:
-    # macOS and Windows are built and tested but not packaged or released.
-    name: Build and test (${{ matrix.runner }})
+  installers:
+    name: Build and install (${{ matrix.target }})
     needs: checks
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, windows-2022]
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+    env:
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.checks.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,17 +128,73 @@ jobs:
         run: |
           Invoke-WebRequest -Uri https://npcap.com/dist/npcap-sdk-1.13.zip -OutFile npcap-sdk.zip
           Expand-Archive npcap-sdk.zip -DestinationPath npcap-sdk
-          "LIB=$PWD\npcap-sdk\Lib\x64" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBPCAP_LIBDIR=$PWD\npcap-sdk\Lib\x64" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Link the macOS helper against the system libpcap
+        if: runner.os == 'macOS'
+        run: echo "LIBPCAP_LIBDIR=$(xcrun --show-sdk-path)/usr/lib" >> "$GITHUB_ENV"
       - run: cargo clippy --locked --all-targets -- -D warnings
       # No --all-targets: it would run the helper's empty test executable, which
       # cannot start on Windows without the Npcap runtime (only the SDK is here).
       - run: cargo test --locked
-      - run: cargo build --locked --release
+      - run: cargo build --locked --release --target "$TARGET"
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/package-installer.py "$TARGET"
+      - name: Install older package for upgrade test
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tests/install_previous_release.py
+      - name: Upgrade macOS package and check a repeat run
+        if: runner.os == 'macOS'
+        run: |
+          export PACKAGES="$PWD/dist"
+          mkdir "$RUNNER_TEMP/download"
+          cat > "$RUNNER_TEMP/download/curl" <<'SH'
+          #!/bin/sh
+          asset=${2##*/}
+          if [ "$asset" = SHA256SUMS ]; then asset="packetread-$VERSION-$TARGET.pkg.sha256"; fi
+          cp "$PACKAGES/$asset" "$4"
+          SH
+          chmod +x "$RUNNER_TEMP/download/curl"
+          export PATH="$RUNNER_TEMP/download:$PATH"
+          sh scripts/install.sh
+          sh scripts/install.sh | grep -F 'already up to date'
+      - name: Upgrade Windows package and check a repeat run
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          # Serve the candidate release from dist so this tests the installer before publication.
+          $name = "packetread-$env:VERSION-$env:TARGET.msi"
+          function Invoke-WebRequest([uri]$Uri, $OutFile, [switch]$UseBasicParsing) {
+            $asset = $Uri.Segments[-1]
+            if ($asset -eq 'SHA256SUMS') { $asset = "$name.sha256" }
+            elseif ($repeatRun) { throw 'Downloaded the current MSI again' }
+            Copy-Item -LiteralPath "dist/$asset" -Destination $OutFile
+          }
+          .\scripts\install.ps1
+          $repeatRun = $true
+          .\scripts\install.ps1
+          $bin = Join-Path $env:ProgramFiles Packetread
+          $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';'
+          $entries = @($machinePath | Where-Object { $_.TrimEnd('\') -eq $bin })
+          if ($entries.Count -ne 1) { throw 'Expected one Packetread entry in the machine PATH' }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Read captures with the installed application
+        env:
+          PACKETREAD_INSTALLED_VERSION: ${{ needs.checks.outputs.version }}
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tests/test_release.py InstalledPackageTests
+      - name: Upload verified installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.target }}
+          path: |
+            dist/*.pkg
+            dist/*.msi
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
   release:
     name: Publish GitHub release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [checks, build]
+    needs: [checks, build, installers]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -141,27 +205,27 @@ jobs:
       RELEASE_TAG: ${{ github.ref_name }}
       VERSION: ${{ needs.checks.outputs.version }}
     steps:
-      - name: Download both architecture builds
+      - name: Download platform packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: package-*
           path: dist
           merge-multiple: true
-      - name: Verify both archives and assemble checksums
+      - name: Verify platform packages and publish release
         working-directory: dist
         run: |
-          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
-            archive="packetread-${VERSION}-${target}.tar.gz"
-            test -f "$archive"
-            sha256sum --check "${archive}.sha256"
+          packages=()
+          for suffix in x86_64-unknown-linux-gnu.tar.gz aarch64-unknown-linux-gnu.tar.gz \
+                        x86_64-apple-darwin.pkg aarch64-apple-darwin.pkg x86_64-pc-windows-msvc.msi; do
+            package="packetread-${VERSION}-$suffix"
+            sha256sum "$package" | cmp - "$package.sha256"
+            packages+=("$package")
           done
-          cat ./*.tar.gz.sha256 | LC_ALL=C sort -k2 > SHA256SUMS
-      - name: Publish verified assets
-        run: |
+          sha256sum "${packages[@]}" > SHA256SUMS
           flags=()
           if [[ "${VERSION%%+*}" == *-* ]]; then
             flags+=(--prerelease --latest=false)
           fi
-          gh release create "$RELEASE_TAG" dist/*.tar.gz dist/SHA256SUMS \
+          gh release create "$RELEASE_TAG" "${packages[@]}" SHA256SUMS \
             --verify-tag --title "Packetread $RELEASE_TAG" --generate-notes \
             "${flags[@]}"
