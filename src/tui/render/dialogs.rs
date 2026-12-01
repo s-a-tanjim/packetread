@@ -1,7 +1,7 @@
 use super::{bold, button, input, panel};
 use crate::{
     decode::safe_text,
-    tui::app::{Action, App, Dialog, View, HELP},
+    tui::app::{interface_label, Action, App, Dialog, View, HELP},
 };
 use ratatui::{
     layout::Rect,
@@ -187,7 +187,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 );
             }
             let offset = selected.saturating_sub(content.height.saturating_sub(1) as usize);
-            for (index, entry) in entries
+            for (index, (id, description)) in entries
                 .iter()
                 .enumerate()
                 .skip(offset)
@@ -204,17 +204,14 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 } else {
                     Style::default().fg(theme.text)
                 };
-                frame.render_widget(
-                    Paragraph::new(Line::styled(
-                        format!(
-                            " [{}] {}",
-                            if checked.contains(&index) { 'x' } else { ' ' },
-                            safe_text(entry)
-                        ),
-                        style,
-                    )),
-                    rect,
-                );
+                let label = interface_label(id, description);
+                let mark = if checked.contains(&index) { 'x' } else { ' ' };
+                let mut row = format!(" [{mark}] {}", safe_text(label));
+                if label != id {
+                    row.push_str(" · ");
+                    row.push_str(&safe_text(id));
+                }
+                frame.render_widget(Paragraph::new(Line::styled(row, style)), rect);
                 app.regions
                     .buttons
                     .push((rect, Action::SelectInterface(index)));

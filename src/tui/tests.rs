@@ -578,7 +578,11 @@ fn file_windows_can_be_revisited_and_searched_past_the_loaded_window() {
 fn interface_dialog_selects_several_interfaces() {
     let mut app = app();
     app.dialog = Some(Dialog::Interfaces {
-        entries: vec!["eth0".into(), "wlan0".into(), "lo".into()],
+        entries: vec![
+            ("eth0".into(), "Ethernet".into()),
+            ("wlan0".into(), String::new()),
+            ("lo".into(), String::new()),
+        ],
         selected: 0,
         checked: Default::default(),
     });
@@ -589,7 +593,67 @@ fn interface_dialog_selects_several_interfaces() {
     key(&mut app, KeyCode::Char(' '));
     key(&mut app, KeyCode::Enter);
     assert_eq!(app.source.as_ref().unwrap().label(), "eth0+lo");
-    assert!(app.notice.contains("eth0 + lo"));
+    assert!(app.notice.contains("Ethernet + lo"));
+}
+
+#[test]
+fn macos_picker_distinguishes_matching_names_and_keeps_bsd_capture_ids() {
+    let mut app = app();
+    app.dialog = Some(Dialog::Interfaces {
+        entries: vec![
+            ("en0".into(), "USB Ethernet".into()),
+            ("en6".into(), "USB Ethernet".into()),
+            ("utun3".into(), String::new()),
+        ],
+        selected: 0,
+        checked: Default::default(),
+    });
+    let terminal = draw(&mut app, 60, 32);
+    let screen: String = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(screen.contains("[ ] USB Ethernet · en0"));
+    assert!(screen.contains("[ ] USB Ethernet · en6"));
+    assert!(screen.contains("[ ] utun3"));
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.source.as_ref().unwrap().label(), "en6");
+}
+
+#[test]
+fn npcap_picker_shows_adapter_names_and_selects_by_device_id() {
+    let wifi = r"\Device\NPF_{11111111-2222-3333-4444-555555555555}";
+    let unnamed = r"\Device\NPF_{22222222-3333-4444-5555-666666666666}";
+    let mut app = app();
+    app.dialog = Some(Dialog::Interfaces {
+        entries: vec![
+            (wifi.into(), "Office Wi-Fi".into()),
+            (unnamed.into(), String::new()),
+            (r"\Device\NPF_Loopback".into(), String::new()),
+        ],
+        selected: 0,
+        checked: Default::default(),
+    });
+    for width in [60, 120] {
+        let terminal = draw(&mut app, width, 32);
+        let screen: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(screen.contains("[ ] Office Wi-Fi"));
+        assert!(screen.contains(r"[ ] \Device\NPF_{22222222"));
+        assert!(screen.contains("[ ] Loopback"));
+    }
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.source.as_ref().unwrap().label(), wifi);
+    assert!(app.notice.contains("Office Wi-Fi"));
 }
 
 #[test]

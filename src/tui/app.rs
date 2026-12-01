@@ -208,7 +208,7 @@ pub enum Dialog {
     Goto(TextInput),
     KeyLog(TextInput),
     Interfaces {
-        entries: Vec<String>,
+        entries: Vec<(String, String)>,
         selected: usize,
         /// Interfaces ticked for a multi-interface capture.
         checked: BTreeSet<usize>,
@@ -220,6 +220,15 @@ pub enum Dialog {
         offset: usize,
         view: View,
     },
+}
+
+/// Prefer the helper's display name, keeping the capture ID as a fallback.
+pub(super) fn interface_label<'a>(id: &'a str, description: &'a str) -> &'a str {
+    match description.trim() {
+        "" if id == r"\Device\NPF_Loopback" => "Loopback",
+        "" => id,
+        label => label,
+    }
 }
 
 pub const HELP: [&str; 44] = [
@@ -668,7 +677,7 @@ impl App {
                 match interfaces() {
                     Ok(entries) => {
                         self.dialog = Some(Dialog::Interfaces {
-                            entries: entries.into_iter().map(|(name, _)| name).collect(),
+                            entries,
                             selected: 0,
                             checked: BTreeSet::new(),
                         })
@@ -1033,16 +1042,19 @@ impl App {
                 if checked.is_empty() {
                     checked.insert(selected);
                 }
-                let interfaces: Vec<String> = checked
-                    .iter()
-                    .filter_map(|index| entries.get(*index).cloned())
-                    .collect();
+                let (interfaces, labels): (Vec<_>, Vec<_>) = entries
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(index, _)| checked.contains(index))
+                    .map(|(_, (id, description))| {
+                        let label = interface_label(&id, &description).to_owned();
+                        (id, label)
+                    })
+                    .unzip();
                 if !interfaces.is_empty() {
                     self.ingest.detach();
-                    self.notice = format!(
-                        "Selected {} · click Start to capture",
-                        interfaces.join(" + ")
-                    );
+                    self.notice =
+                        format!("Selected {} · click Start to capture", labels.join(" + "));
                     self.source = Some(SourceSpec::Live(LiveSpec {
                         interfaces,
                         ..LiveSpec::default()

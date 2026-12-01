@@ -7,6 +7,9 @@
 mod ebpf;
 #[path = "capture/rates.rs"]
 mod rates;
+#[cfg(windows)]
+#[path = "capture/windows.rs"]
+mod windows;
 
 use packetread::helper::{write_packet, Frame};
 use std::{
@@ -180,14 +183,43 @@ fn capture(options: &Options, out: &mut impl Write) -> Result<(), Box<dyn std::e
     }
 }
 
+#[cfg(target_os = "macos")]
+fn macos_interface_names() -> std::collections::HashMap<String, String> {
+    system_configuration::network_configuration::get_interfaces()
+        .iter()
+        .filter_map(|interface| {
+            let id = interface.bsd_name()?.to_string();
+            let name = interface.display_name()?.to_string();
+            (!name.trim().is_empty()).then_some((id, name))
+        })
+        .collect()
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut out = BufWriter::new(io::stdout().lock());
     if args == ["--list"] {
         return match pcap::Device::list() {
             Ok(devices) => {
+                #[cfg(target_os = "macos")]
+                let mut names = macos_interface_names();
                 for device in devices {
-                    let description = device.desc.unwrap_or_default().replace(['\t', '\n'], " ");
+                    let description = device.desc.unwrap_or_default();
+                    #[cfg(target_os = "macos")]
+                    let description = names.remove(&device.name).unwrap_or_else(|| {
+                        if description.is_empty() && device.flags.is_loopback() {
+                            "Loopback".to_owned()
+                        } else {
+                            description
+                        }
+                    });
+                    #[cfg(windows)]
+                    let description = match windows::adapter_alias(&device.name) {
+                        Some(alias) if description.is_empty() || description == alias => alias,
+                        Some(alias) => format!("{alias} ({description})"),
+                        None => description,
+                    };
+                    let description = description.replace(['\t', '\r', '\n'], " ");
                     let _ = writeln!(
                         out,
                         "{}\t{description}",
